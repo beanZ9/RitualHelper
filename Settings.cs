@@ -18,13 +18,13 @@ namespace RitualHelper
         [Menu("Cancel With Right Mouse Button", "Cancel operation on manual right-click")]
         public ToggleNode CancelWithRightClick { get; set; } = new(true);
 
-        [Menu("Defer existing items", "Defer items that are already deferred")]
+        [Menu("Defer existing items", "Defer every item deferred in an earlier ritual, even if it matches no rule")]
         public ToggleNode DeferExistingItems { get; set; } = new(true);
 
-        [Menu("Auto Confirm", "Automatically click confirm button after deferring")]
+        [Menu("Auto Confirm", "Click 'defer item' to commit the selection; when off, defer mode stays open for review")]
         public ToggleNode AutoConfirm { get; set; } = new(false);
 
-        [Menu("Auto Pickup", "Automatically ctrl+click deferred items after confirming (requires Auto Confirm)")]
+        [Menu("Auto Pickup", "After confirming, ctrl+click wanted items that could not be deferred (requires Auto Confirm)")]
         public ToggleNode AutoPickup { get; set; } = new(false);
 
         [Menu("Auto Reroll", "Automatically click reroll button after confirm/pickup (requires Auto Confirm)")]
