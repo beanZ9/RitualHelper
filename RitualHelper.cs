@@ -17,6 +17,7 @@ using ExileCore2.PoEMemory.MemoryObjects;
 using ExileCore2.PoEMemory.Models;
 using ImGuiNET;
 using ExileCore2.Shared.Enums;
+using ExileCore2.Shared.Nodes;
 
 namespace RitualHelper
 {
@@ -40,6 +41,7 @@ namespace RitualHelper
         private int _isDeferRunning;
         private DateTime _nextPluginBridgeRetryAt = DateTime.MinValue;
         private bool _hasLoggedMissingPluginBridge;
+        private readonly QuickEditPopup _quickEdit = new();
 
         // an item in the ritual window that matches a defer rule (manual or automatic pricing)
         private sealed record WantedItem(int Version, string Name, int Priority);
@@ -97,6 +99,12 @@ namespace RitualHelper
             DrawToggleSetting("Auto Reroll", Settings.AutoReroll,
                 "Click reroll after confirm/pickup (requires Auto Confirm)");
             DrawToggleSetting("Draw Debug Overlay", Settings.DrawDebugOverlay);
+
+            DrawHotkeySetting("Quick Edit Hotkey", Settings.QuickEditHotkey);
+            if (ImGui.IsItemHovered())
+            {
+                ImGui.SetTooltip("Hover an item in the ritual window and press to add it to, edit or remove it from the defer list");
+            }
         }
 
         private void DrawUniqueCategorySettingsTable()
@@ -173,6 +181,35 @@ namespace RitualHelper
             }
         }
 
+        private static void DrawHotkeySetting(string label, HotkeyNodeV2 node)
+        {
+            var key = FormatHotkey(node);
+            node.DrawPickerButton(key == null ? $"{label}###{label}" : $"{label} [{key}]###{label}");
+        }
+
+        private static string? FormatHotkey(HotkeyNodeV2 node)
+        {
+            var value = node.Value;
+            if (value == null)
+            {
+                return null;
+            }
+
+            if (value.Key != Keys.None)
+            {
+                return value.Key.ToString();
+            }
+
+            if (value.ControllerKey != HotkeyNodeV2.ControllerKey.None)
+            {
+                return value.ControllerModifierKey != HotkeyNodeV2.ControllerKey.None
+                    ? $"{value.ControllerModifierKey}+{value.ControllerKey}"
+                    : value.ControllerKey.ToString();
+            }
+
+            return null;
+        }
+
         private static void DrawIntSliderSetting(string label, ExileCore2.Shared.Nodes.RangeNode<int> node)
         {
             var value = node.Value;
@@ -189,6 +226,7 @@ namespace RitualHelper
             var ritualWindow = RitualWindow;
             if (ritualWindow?.IsVisible != true)
             {
+                _quickEdit.Close();
                 return;
             }
 
@@ -196,6 +234,8 @@ namespace RitualHelper
             {
                 DrawRitualItemDebugOverlays(ritualWindow);
             }
+
+            HandleQuickEdit(ritualWindow);
 
             var rerollElement = ritualWindow.RerollButton;
             if (rerollElement?.IsVisible != true)
@@ -217,6 +257,89 @@ namespace RitualHelper
             if (IsButtonPressed(buttonRect))
             {
                 _ = StartDeferAsync();
+            }
+        }
+
+        private void HandleQuickEdit(RitualWindow ritualWindow)
+        {
+            if (Settings.QuickEditHotkey.PressedOnce() && Volatile.Read(ref _isDeferRunning) == 0)
+            {
+                TryOpenQuickEdit(ritualWindow);
+            }
+
+            if (!_quickEdit.IsOpen)
+            {
+                return;
+            }
+
+            // mark the item the popup belongs to
+            var element = FindItemElement(_quickEdit.ItemVersion);
+            if (element == null)
+            {
+                // bought, or the window was rerolled
+                _quickEdit.Close();
+                return;
+            }
+
+            var windowOffset = GameController.Window.GetWindowRectangleTimeCache.TopLeft;
+            var rect = element.GetClientRectCache;
+            ImGui.GetForegroundDrawList().AddRect(
+                rect.TopLeft + windowOffset,
+                rect.BottomRight + windowOffset,
+                ImGui.ColorConvertFloat4ToU32(new Vector4(0.3f, 0.8f, 1f, 1f)),
+                0f,
+                DebugBorderThickness,
+                ImDrawFlags.None);
+
+            _quickEdit.Draw(Settings.DeferGroup);
+        }
+
+        private void TryOpenQuickEdit(RitualWindow ritualWindow)
+        {
+            var windowOffset = GameController.Window.GetWindowRectangleTimeCache.TopLeft;
+            var cursor = Input.MousePosition;
+            var relativeCursor = new Vector2(cursor.X - windowOffset.X, cursor.Y - windowOffset.Y);
+
+            var element = ritualWindow.Items?.FirstOrDefault(item =>
+                item?.Item != null && item.GetClientRectCache.Contains(relativeCursor));
+            if (element == null)
+            {
+                return;
+            }
+
+            try
+            {
+                var baseItemType = GameController.Files.BaseItemTypes.Translate(element.Item.Metadata);
+                var itemName = GetItemMatchName(element.Item, baseItemType?.BaseName ?? element.Item.Metadata);
+                var stackSize = element.Item.GetComponent<Stack>()?.Size ?? 1;
+
+                var serverItem = GetServerItemsByVersion().GetValueOrDefault(element.ItemVersion);
+                var stateLabel = serverItem?.State switch
+                {
+                    RitualServerDataItemState.Deferred => "deferred this ritual",
+                    RitualServerDataItemState.DeferredBefore => "deferred before",
+                    RitualServerDataItemState.DeferredLastChance => "last chance to defer",
+                    _ => null
+                };
+
+                // what the price rules would do with it if it stays out of the list
+                string? autoMatchLabel = null;
+                if (Settings.HasAnyAutomaticPricingRuleEnabled() && EnsureApiServiceAvailable())
+                {
+                    var autoMatch = FindMatchingRuleCached(element.Item, Array.Empty<DeferItem>(), true, out _, out _);
+                    if (autoMatch != null)
+                    {
+                        autoMatchLabel = $"deferred by price rules (p{autoMatch.Priority})";
+                    }
+                }
+
+                var rect = element.GetClientRectCache;
+                var position = new Vector2(rect.Right + windowOffset.X + 8f, rect.Top + windowOffset.Y);
+                _quickEdit.Open(Settings.DeferGroup, element.ItemVersion, itemName, stackSize, stateLabel, autoMatchLabel, position);
+            }
+            catch (Exception ex)
+            {
+                LogError($"error opening quick edit: {ex.Message}");
             }
         }
 
