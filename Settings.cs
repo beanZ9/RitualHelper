@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Windows.Forms;
 using ExileCore2.Shared.Attributes;
 using ExileCore2.Shared.Interfaces;
 using ExileCore2.Shared.Nodes;
@@ -65,6 +66,9 @@ namespace RitualHelper
         public ToggleNode IncludeUniqueWeapons { get; set; } = new(true);
 
         public RangeNode<float> MinUniqueWeaponsValue { get; set; } = new(5.0f, 0.01f, 500f);
+
+        [Menu("Quick Edit Hotkey", "Hover an item in the ritual window and press to add it to, edit or remove it from the defer list")]
+        public HotkeyNodeV2 QuickEditHotkey { get; set; } = new(Keys.F2);
 
         [Menu("Draw Debug Overlay", "Draw ritual item debug rectangles and labels")]
         public ToggleNode DrawDebugOverlay { get; set; } = new(false);
